@@ -194,6 +194,21 @@ class Circuit:
                 out.append((key, pts[0] if pts else ("?", "?"), invalid))
         return out
 
+    def missing_pin_backlinks(self):
+        """A wire's external pin and the component connector must reference each other."""
+        ends = {wire[0].get(k) for wire in self.wires.values() for k in ("Connect1", "Connect2")}
+        for key in sorted(ends - {None}):
+            pin = self.items.get(key)
+            if pin is None or pin.get("Class") != "CODPinComp":
+                continue
+            for link in pin[0].findall("ConnectList/Item"):
+                connector = self.items.get(link.get("ID"))
+                if connector is None or connector.get("Class") != "CIITPinConnectorComp":
+                    continue
+                if not any(back.get("ID") == key and back.get("Class") == "CODPinComp"
+                           for back in connector[0].findall("ConnectList/Item")):
+                    yield key, link.get("ID")
+
     def graphic_groups(self):
         """Group component pins by the graphical connections of wires and junctions: [{component.pin, ...}, ...]."""
         parent = {}
@@ -243,6 +258,8 @@ def check_root(root, expected: dict | None = None, source="<memory>") -> dict:
             problems.append(f"Wire {key} at {point[0]},{point[1]} is not attached to anything")
         else:
             problems.append(f"Wire {key} at {point[0]},{point[1]} has an unattached endpoint {invalid[0]}")
+    for pin, connector in c.missing_pin_backlinks():
+        problems.append(f"Component connector {connector} lacks a valid backlink to wired pin {pin}")
     nets = c.electrical_nets()
     port_net = {m: net for net, members in nets.items() for m in members}
     groups = c.graphic_groups()

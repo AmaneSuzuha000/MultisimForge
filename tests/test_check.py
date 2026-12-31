@@ -82,3 +82,35 @@ def test_single_unattached_endpoint(clean, tmp_path):
         wire[0].set("Connect2", "not_a_connector")
     report = check.check_file(_rewrite(clean, tmp_path, edit))
     assert any("unattached endpoint 2" in p for p in report["problems"])
+
+
+@pytest.mark.parametrize("reverse", [
+    "",
+    '<Item ID="stale" Class="CODPinComp"/>',
+    '<Item ID="1"/>',
+    '<Item ID="1" Class="CODPinComp"/>',
+])
+def test_wired_pin_requires_reciprocal_connector(reverse):
+    # A junction is also a CODPinComp, but only a component connector needs this check.
+    root = xmlio.ET.fromstring(f"""
+    <CIITDiagram>
+      <Item ID="1" Class="CODPinComp"><CODPinComp>
+        <ConnectList><Item ID="2" Class="CIITPinConnectorComp"/></ConnectList>
+      </CODPinComp></Item>
+      <Item ID="2" Class="CIITPinConnectorComp"><CIITPinConnectorComp>
+        <ConnectList>{reverse}</ConnectList>
+      </CIITPinConnectorComp></Item>
+      <Item ID="3" Class="CODPinComp"><CODPinComp>
+        <ConnectList><Item ID="4" Class="CODPinComp"/></ConnectList>
+      </CODPinComp></Item>
+      <Item ID="4" Class="CODPinComp"><CODPinComp/></Item>
+      <Item ID="5" Class="CIITLinkComp"><CIITLinkComp Connect1="1" Connect2="3">
+        <Points><Item X="0" Y="0"/><Item X="9" Y="0"/></Points>
+      </CIITLinkComp></Item>
+    </CIITDiagram>""")
+    problems = check.check_root(root)["problems"]
+    if reverse == '<Item ID="1" Class="CODPinComp"/>':
+        assert problems == []
+    else:
+        assert len(problems) == 1
+        assert "connector 2" in problems[0] and "pin 1" in problems[0]
